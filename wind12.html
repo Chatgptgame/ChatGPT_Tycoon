@@ -1,0 +1,204 @@
+﻿<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="UTF-8">
+<title>Windows XP – Google Edition</title>
+
+
+<style>
+body {
+  margin: 0;
+  font-family: Tahoma, Arial, sans-serif;
+  background: url("https://upload.wikimedia.org/wikipedia/en/2/27/Bliss_%28Windows_XP%29.png")
+              no-repeat center center fixed;
+  background-size: cover;
+  height: 100vh;
+  overflow: hidden;
+}
+
+
+/* Taskbar */
+.taskbar {
+  position: absolute;
+  bottom: 0;
+  width: 100%;
+  height: 40px;
+  background: linear-gradient(to top, #245edb, #3a6ea5);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 8px;
+}
+
+
+/* Start button */
+.start-btn {
+  background: linear-gradient(#3ddc84, #1e8e3e);
+  border: none;
+  border-radius: 6px;
+  padding: 6px 14px;
+  color: white;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+
+/* Start menu */
+.start-menu {
+  position: absolute;
+  bottom: 48px;
+  left: 8px;
+  width: 260px;
+  background: #f1f1f1;
+  border-radius: 8px;
+  padding: 10px;
+  display: none;
+  box-shadow: 0 8px 20px rgba(0,0,0,0.4);
+}
+
+
+.start-menu input {
+  width: 100%;
+  padding: 6px;
+  margin-bottom: 8px;
+}
+
+
+/* App buttons */
+.apps button {
+  width: 100%;
+  margin-bottom: 6px;
+  padding: 6px;
+  cursor: pointer;
+  border: none;
+  border-radius: 6px;
+  background: #ffffff;
+}
+
+
+/* Windows */
+.window {
+  position: absolute;
+  top: 80px;
+  left: 80px;
+  width: 420px;
+  background: white;
+  border-radius: 8px;
+  display: none;
+  box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+}
+
+
+.window-header {
+  background: linear-gradient(#0058ee, #003caa);
+  color: white;
+  padding: 8px;
+  border-radius: 8px 8px 0 0;
+  font-weight: bold;
+}
+
+
+.window-content {
+  padding: 12px;
+}
+</style>
+</head>
+
+
+<body>
+
+
+<!-- Start menu -->
+<div class="start-menu" id="startMenu">
+  <input type="text" placeholder="Sök med Google..."
+    onkeydown="if(event.key==='Enter'){googleSearch(this.value)}">
+
+
+  <div class="apps">
+    <button onclick="openApp('chrome')">🌐 Google Chrome</button>
+    <button onclick="openApp('settings')">⚙️ Inställningar</button>
+    <button onclick="openApp('kahoot')">🎮 Kahoot</button>
+    <button onclick="openApp('tiktok')">🎵 TikTok</button>
+  </div>
+</div>
+
+
+<!-- Chrome -->
+<div class="window" id="chrome">
+  <div class="window-header">Google Chrome</div>
+  <div class="window-content">
+    <p>Google är standard i Windows XP Google Edition.</p>
+    <button onclick="googleSearch('Windows XP Google Edition')">Sök på Google</button>
+  </div>
+</div>
+
+
+<!-- Settings -->
+<div class="window" id="settings">
+  <div class="window-header">Inställningar</div>
+  <div class="window-content">
+    <p><strong>Tema:</strong> Windows XP</p>
+    <p><strong>Sök:</strong> Google</p>
+    <p><strong>Synk:</strong> På</p>
+  </div>
+</div>
+
+
+<!-- Kahoot -->
+<div class="window" id="kahoot">
+  <div class="window-header">Kahoot</div>
+  <div class="window-content">
+    <p>Spela Kahoot 😄</p>
+    <button onclick="openKahoot()">Öppna Kahoot</button>
+  </div>
+</div>
+
+
+<!-- TikTok -->
+<div class="window" id="tiktok">
+  <div class="window-header">TikTok</div>
+  <div class="window-content">
+    <p>TikTok – XP Edition 🎵</p>
+    <button onclick="openTikTok()">Öppna TikTok</button>
+  </div>
+</div>
+
+
+<script>
+function toggleStart() {
+  const menu = document.getElementById("startMenu");
+  menu.style.display = menu.style.display === "block" ? "none" : "block";
+}
+
+
+function openApp(id) {
+  document.getElementById(id).style.display = "block";
+  document.getElementById("startMenu").style.display = "none";
+}
+
+
+function googleSearch(q) {
+  if (!q) return;
+  window.open("https://www.google.com/search?q=" + encodeURIComponent(q));
+}
+
+
+function openKahoot() {
+  window.open("https://kahoot.it", "_blank");
+}
+
+
+function openTikTok() {
+  window.open("https://www.tiktok.com", "_blank");
+}
+</script>
+
+
+<!-- Taskbar -->
+<div class="taskbar">
+  <button class="start-btn" onclick="toggleStart()">Start</button>
+</div>
+
+
+</body>
+</html>

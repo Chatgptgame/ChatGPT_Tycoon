@@ -1,0 +1,406 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>3D Aim Trainer — HTML</title>
+  <style>
+    :root{
+      --bg:#0b1020;
+      --panel:#0f1724;
+      --accent:#7c3aed;
+      --text:#e6eef8;
+      --muted:#9fb0c8;
+    }
+    html,body{height:100%;margin:0;font-family:Inter,system-ui,Segoe UI,Roboto,Arial;background:linear-gradient(180deg,#071029 0%, #0b1020 60%);color:var(--text)}
+    #container{position:fixed;inset:0;overflow:hidden}
+    canvas{display:block}
+
+    /* Top HUD */
+    .hud{position:fixed;left:12px;top:12px;display:flex;gap:8px;align-items:center;z-index:30}
+    .btn{background:var(--panel);padding:8px 12px;border-radius:10px;border:1px solid rgba(255,255,255,0.04);cursor:pointer;color:var(--text);box-shadow:0 4px 14px rgba(7,8,20,0.6)}
+    .btn.strong{background:var(--accent);border:none}
+
+    /* Right settings panel */
+    .panel{position:fixed;right:12px;top:12px;width:320px;background:linear-gradient(180deg,rgba(255,255,255,0.03),rgba(0,0,0,0.06));border-radius:12px;padding:12px;z-index:30;border:1px solid rgba(255,255,255,0.03)}
+    .tabs{display:flex;gap:8px;margin-bottom:10px}
+    .tab{flex:1;padding:8px 10px;border-radius:8px;text-align:center;cursor:pointer;background:transparent;border:1px solid transparent}
+    .tab.active{background:rgba(255,255,255,0.03);border-color:rgba(255,255,255,0.02)}
+    .panel section{display:none}
+    .panel section.active{display:block}
+
+    label{display:block;font-size:13px;color:var(--muted);margin-top:8px}
+    input[type=range]{width:100%}
+    select,input[type=color],button,input[type=number]{width:100%;padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);background:transparent;color:var(--text);margin-top:6px}
+    .small{font-size:13px;color:var(--muted)}
+
+    /* crosshair overlay */
+    .crosshair{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);pointer-events:none;z-index:40}
+
+    /* Stats overlay bottom-left */
+    .stats{position:fixed;left:12px;bottom:12px;background:rgba(0,0,0,0.35);padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,0.03);z-index:30}
+    .stats .row{display:flex;gap:12px}
+    .stat{min-width:70px}
+
+    /* mobile tweaks */
+    @media(max-width:600px){.panel{width:92vw;right:4vw;top:auto;bottom:12px}}
+
+    /* small helper */
+    .muted{color:var(--muted);font-size:13px}
+  </style>
+</head>
+<body>
+  <div id="container"></div>
+
+  <div class="hud">
+    <button id="startBtn" class="btn strong">Starta träning</button>
+    <button id="resetBtn" class="btn">Återställ</button>
+    <div class="muted">Klicka för att skjuta</div>
+  </div>
+
+  <div class="panel" aria-label="Kontroller och inställningar">
+    <div class="tabs">
+      <div class="tab active" data-tab="game">Spel</div>
+      <div class="tab" data-tab="settings">Inställningar</div>
+      <div class="tab" data-tab="stats">Statistik</div>
+    </div>
+
+    <section id="game" class="active">
+      <div class="small">Mål: träffa så många mål som möjligt. Använd musen för att sikta. Tryck Starta för att låsa musen (Pointer Lock).</div>
+      <label class="muted">Svårighetsnivå</label>
+      <select id="difficulty">
+        <option value="easy">Lätt</option>
+        <option value="normal" selected>Normal</option>
+        <option value="hard">Svår</option>
+      </select>
+      <label class="muted">Mål per sekund (max)</label>
+      <input id="spawnRate" type="number" min="0" max="5" step="0.1" value="1">
+    </section>
+
+    <section id="settings">
+      <label>Känslighet (sensitivity)</label>
+      <input id="sensitivity" type="range" min="0.2" max="3" step="0.01" value="1">
+      <div class="small">Nuvarande: <span id="sensVal">1.00</span></div>
+
+      <label>Crosshair</label>
+      <select id="crosshairType">
+        <option value="dot">Punkt</option>
+        <option value="plus" selected>Plus</option>
+        <option value="circle">Cirkel</option>
+        <option value="none">Ingen</option>
+      </select>
+      <label>Färg</label>
+      <input id="crosshairColor" type="color" value="#ffffff">
+      <label>Storlek</label>
+      <input id="crosshairSize" type="range" min="4" max="40" value="14">
+
+      <button id="saveSettings" class="btn" style="margin-top:10px">Spara inställningar</button>
+    </section>
+
+    <section id="stats">
+      <div class="small">Speltid: <span id="timePlayed">0.0</span>s</div>
+      <div class="small">Poäng: <strong id="score">0</strong></div>
+      <div class="small">Hits: <span id="hits">0</span> | Misses: <span id="misses">0</span></div>
+      <div class="small">Precision: <span id="accuracy">0%</span></div>
+    </section>
+  </div>
+
+  <div class="crosshair" id="crosshair"></div>
+  <div class="stats" id="bottomStats">
+    <div class="row">
+      <div class="stat">Poäng:<br><strong id="hudScore">0</strong></div>
+      <div class="stat">Tid:<br><strong id="hudTime">0.0s</strong></div>
+      <div class="stat">Accuracy:<br><strong id="hudAcc">0%</strong></div>
+    </div>
+  </div>
+
+  <!-- three.js from CDN -->
+  <script src="https://unpkg.com/three@0.152.2/build/three.min.js"></script>
+  <script>
+    // --- Basic THREE.js setup ---
+    const container = document.getElementById('container');
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x071029, 0.02);
+
+    const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+    camera.position.set(0, 1.6, 0);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    container.appendChild(renderer.domElement);
+
+    // lights
+    const amb = new THREE.HemisphereLight(0xffffff, 0x444455, 0.6);
+    scene.add(amb);
+    const dir = new THREE.DirectionalLight(0xffffff, 0.6);
+    dir.position.set(5,10,7);
+    scene.add(dir);
+
+    // ground / reference
+    const gridMat = new THREE.MeshStandardMaterial({color:0x0b1220,roughness:0.9});
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(200,200), gridMat);
+    ground.rotation.x = -Math.PI/2;ground.position.y = -1.2;scene.add(ground);
+
+    // simple environment: a ring of invisible spawn points
+    const spawnRadius = 12;
+
+    // targets
+    const targets = [];
+    const targetGeo = new THREE.SphereGeometry(0.35, 18, 14);
+
+    // raycaster for shooting
+    const raycaster = new THREE.Raycaster();
+
+    // state & settings
+    let settings = {
+      sensitivity: 1.0,
+      crosshairType: 'plus',
+      crosshairColor: '#ffffff',
+      crosshairSize: 14,
+      spawnRate: 1.0,
+      difficulty: 'normal'
+    };
+
+    // load settings from localStorage
+    try{const s = localStorage.getItem('aimSettings'); if(s) settings = {...settings, ...JSON.parse(s)} }catch(e){}
+
+    // HUD elements
+    const crosshairEl = document.getElementById('crosshair');
+    const sensInput = document.getElementById('sensitivity');
+    const sensVal = document.getElementById('sensVal');
+    const crossType = document.getElementById('crosshairType');
+    const crossColor = document.getElementById('crosshairColor');
+    const crossSize = document.getElementById('crosshairSize');
+    const saveBtn = document.getElementById('saveSettings');
+    const startBtn = document.getElementById('startBtn');
+    const resetBtn = document.getElementById('resetBtn');
+    const spawnRateInput = document.getElementById('spawnRate');
+    const difficultySelect = document.getElementById('difficulty');
+
+    // stats
+    let score = 0, hits = 0, misses = 0, timeStart = null;
+    const hudScore = document.getElementById('hudScore');
+    const hudTime = document.getElementById('hudTime');
+    const hudAcc = document.getElementById('hudAcc');
+    const scoreEl = document.getElementById('score');
+    const hitsEl = document.getElementById('hits');
+    const missesEl = document.getElementById('misses');
+    const accEl = document.getElementById('accuracy');
+    const timeEl = document.getElementById('timePlayed');
+
+    // apply settings to UI
+    function applySettingsToUI(){
+      sensInput.value = settings.sensitivity;
+      sensVal.textContent = Number(settings.sensitivity).toFixed(2);
+      crossType.value = settings.crosshairType;
+      crossColor.value = settings.crosshairColor;
+      crossSize.value = settings.crosshairSize;
+      spawnRateInput.value = settings.spawnRate;
+      difficultySelect.value = settings.difficulty;
+      renderCrosshair();
+    }
+    applySettingsToUI();
+
+    // save
+    saveBtn.addEventListener('click', ()=>{settings.sensitivity = parseFloat(sensInput.value);settings.crosshairType = crossType.value;settings.crosshairColor = crossColor.value;settings.crosshairSize = parseInt(crossSize.value);settings.spawnRate = parseFloat(spawnRateInput.value);settings.difficulty = difficultySelect.value;localStorage.setItem('aimSettings', JSON.stringify(settings));renderCrosshair();alert('Inställningar sparade');});
+
+    sensInput.addEventListener('input', ()=>{sensVal.textContent = Number(sensInput.value).toFixed(2);settings.sensitivity = parseFloat(sensInput.value)});
+    crossType.addEventListener('change', ()=>{settings.crosshairType = crossType.value;renderCrosshair()});
+    crossColor.addEventListener('input', ()=>{settings.crosshairColor = crossColor.value;renderCrosshair()});
+    crossSize.addEventListener('input', ()=>{settings.crosshairSize = crossSize.value;renderCrosshair()});
+    spawnRateInput.addEventListener('input', ()=>{settings.spawnRate = parseFloat(spawnRateInput.value)});
+    difficultySelect.addEventListener('change', ()=>{settings.difficulty = difficultySelect.value});
+
+    function renderCrosshair(){
+      crosshairEl.innerHTML = '';
+      const s = Number(settings.crosshairSize);
+      const c = settings.crosshairColor;
+      if(settings.crosshairType === 'none') return;
+      if(settings.crosshairType === 'dot'){
+        const d = document.createElement('div');
+        d.style.width = s+'px';d.style.height = s+'px';d.style.borderRadius='50%';d.style.background=c;d.style.boxShadow='0 0 10px rgba(255,255,255,0.08)';crosshairEl.appendChild(d);
+      }else if(settings.crosshairType === 'plus'){
+        const vertical = document.createElement('div');
+        vertical.style.width = (s/5)+'px';vertical.style.height = s+'px';vertical.style.background = c;vertical.style.margin='0 auto';
+        const horizontal = document.createElement('div');
+        horizontal.style.width = s+'px';horizontal.style.height = (s/5)+'px';horizontal.style.background = c;horizontal.style.position='relative';horizontal.style.top=-(s/2)+'px';
+        crosshairEl.appendChild(vertical);crosshairEl.appendChild(horizontal);
+      }else if(settings.crosshairType === 'circle'){
+        const circ = document.createElement('div');
+        circ.style.width = s*1.4+'px';circ.style.height = s*1.4+'px';circ.style.borderRadius='50%';circ.style.border='2px solid '+c;crosshairEl.appendChild(circ);
+      }
+    }
+
+    // init crosshair
+    renderCrosshair();
+
+    // basic camera rotation using pointer lock & mousemove
+    let yaw = 0, pitch = 0;
+    const pitchLimit = Math.PI/2 - 0.05;
+    let pointerLocked = false;
+
+    function onMouseMove(e){
+      if(!pointerLocked) return;
+      const movementX = e.movementX || e.mozMovementX || e.webkitMovementX || 0;
+      const movementY = e.movementY || e.mozMovementY || e.webkitMovementY || 0;
+      const sens = settings.sensitivity * 0.0025; // base multiplier
+      yaw -= movementX * sens;
+      pitch -= movementY * sens;
+      pitch = Math.max(-pitchLimit, Math.min(pitchLimit, pitch));
+      camera.rotation.set(pitch, yaw, 0, 'ZYX');
+    }
+
+    document.addEventListener('mousemove', onMouseMove);
+
+    // pointer lock
+    function lockPointer(){
+      renderer.domElement.requestPointerLock?.();
+    }
+    document.addEventListener('pointerlockchange', ()=>{pointerLocked = document.pointerLockElement === renderer.domElement});
+
+    startBtn.addEventListener('click', ()=>{if(!pointerLocked){lockPointer(); if(!timeStart){timeStart = performance.now()}}});
+
+    resetBtn.addEventListener('click', ()=>{resetGame();});
+
+    // spawn logic
+    let lastSpawn = 0;
+    function spawnTarget(){
+      const mat = new THREE.MeshStandardMaterial({color:0xff4444,emissive:0x220000,metalness:0.2,roughness:0.6});
+      const mesh = new THREE.Mesh(targetGeo, mat);
+      // spawn in a cone in front of camera
+      const z = - (6 + Math.random()*10);
+      const x = (Math.random()-0.5) * 6;
+      const y = (Math.random()*2) - 0.5;
+      // but rotate relative to camera orientation
+      const vec = new THREE.Vector3(x,y,z);
+      vec.applyEuler(camera.rotation);
+      vec.add(camera.position);
+      mesh.position.copy(vec);
+      mesh.userData = {born:performance.now()};
+      scene.add(mesh);
+      targets.push(mesh);
+    }
+
+    function adjustSpawnRateByDifficulty(){
+      if(settings.difficulty === 'easy'){settings.spawnRate = Math.max(0.3, settings.spawnRate * 0.7);} else if(settings.difficulty === 'hard'){settings.spawnRate = Math.max(0.5, settings.spawnRate * 1.3);} // this is just a multiplier tweak
+    }
+
+    // on click shoot
+    window.addEventListener('mousedown', (e)=>{
+      if(e.button !== 0) return; // left click only
+      // cast ray from camera forward
+      const dir = new THREE.Vector3(0,0,-1).applyEuler(camera.rotation).normalize();
+      raycaster.set(camera.position, dir);
+      const intersects = raycaster.intersectObjects(targets);
+      if(intersects.length){
+        // hit nearest
+        const hit = intersects[0].object;
+        // remove
+        scene.remove(hit);
+        const idx = targets.indexOf(hit); if(idx>=0) targets.splice(idx,1);
+        // pop animation effect: create small expanding sphere
+        const pop = new THREE.Mesh(new THREE.SphereGeometry(0.2,8,6), new THREE.MeshBasicMaterial({color:0xffffff})); pop.position.copy(intersects[0].point); scene.add(pop);
+        setTimeout(()=>scene.remove(pop),120);
+        // stats
+        hits++; score += 100; updateHUD();
+      }else{
+        misses++; updateHUD();
+      }
+    });
+
+    function updateHUD(){
+      hudScore.textContent = score;
+      scoreEl.textContent = score;
+      hitsEl.textContent = hits;
+      missesEl.textContent = misses;
+      const acc = (hits + misses) ? Math.round((hits/(hits+misses))*100) : 0;
+      hudAcc.textContent = acc + '%';
+      accEl.textContent = acc + '%';
+    }
+
+    function resetGame(){
+      // remove targets
+      targets.forEach(t=>scene.remove(t)); targets.length=0;
+      score=0;hits=0;misses=0;timeStart=null;updateHUD();
+    }
+
+    // resize
+    window.addEventListener('resize', ()=>{camera.aspect = window.innerWidth/window.innerHeight;camera.updateProjectionMatrix();renderer.setSize(window.innerWidth, window.innerHeight)});
+
+    // simple animate loop
+    const clock = new THREE.Clock();
+    function animate(){
+      requestAnimationFrame(animate);
+      const dt = clock.getDelta();
+
+      // spawn depending on spawnRate
+      if(timeStart){
+        const now = performance.now();
+        const rate = Math.max(0, settings.spawnRate);
+        if(now - lastSpawn > (1000 / Math.max(0.001, rate))){ spawnTarget(); lastSpawn = now; }
+      }
+
+      // lifetime and floating animation
+      for(let i = targets.length-1;i>=0;i--){
+        const t = targets[i];
+        // rotate and float
+        t.rotation.y += 0.8*dt;
+        t.position.y += Math.sin((performance.now()+i*20)/400)*0.000; // subtle
+        // remove far or old
+        if(t.position.distanceTo(camera.position) > 60 || performance.now() - t.userData.born > 20000){ scene.remove(t); targets.splice(i,1); }
+      }
+
+      // update stats time
+      if(timeStart){
+        const tsec = ((performance.now() - timeStart)/1000);
+        hudTime.textContent = tsec.toFixed(1) + 's';
+        timeEl.textContent = tsec.toFixed(1);
+      }
+
+      renderer.render(scene,camera);
+    }
+    animate();
+
+    // initial scene objects (simple pillars)
+    for(let i=0;i<12;i++){
+      const h = 1 + Math.random()*3;
+      const box = new THREE.Mesh(new THREE.CylinderGeometry(0.5,0.5,h,12), new THREE.MeshStandardMaterial({color:0x102030}));
+      const angle = (i/12)*Math.PI*2;
+      box.position.set(Math.cos(angle)*8, h/2 -1.2, Math.sin(angle)*8);
+      box.rotation.y = Math.random()*Math.PI;
+      scene.add(box);
+    }
+
+    // tab switching
+    document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click', ()=>{
+      document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
+      t.classList.add('active');
+      const target = t.dataset.tab;
+      document.querySelectorAll('.panel section').forEach(s=>s.classList.remove('active'));
+      document.getElementById(target).classList.add('active');
+    }));
+
+    // apply initial camera orientation
+    camera.rotation.set(pitch,yaw,0);
+
+    // update sensitivity live
+    // pointer lock mouse sensitivity multiplier is applied in onMouseMove via settings.sensitivity
+
+    // show/hide crosshair depending on pointer lock (allow user to keep it visible)
+    document.addEventListener('pointerlockchange', ()=>{ if(document.pointerLockElement === renderer.domElement) crosshairEl.style.display = (settings.crosshairType === 'none') ? 'none' : 'block'; else crosshairEl.style.display = 'block'; });
+
+    // initial visibility
+    crosshairEl.style.display = (settings.crosshairType === 'none') ? 'none' : 'block';
+
+    // small UX: clicking canvas also starts pointer lock
+    renderer.domElement.addEventListener('click', ()=>{ if(!pointerLocked) lockPointer(); if(!timeStart) timeStart = performance.now(); });
+
+    // keyboard reset: R to reset
+    window.addEventListener('keydown', (e)=>{ if(e.key.toLowerCase() === 'r'){ resetGame(); } });
+
+    // friendly note: allow user to change sensitivity even when pointer locked by adjusting range control
+    // done
+  </script>
+</body>
+</html>

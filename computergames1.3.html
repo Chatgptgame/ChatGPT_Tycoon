@@ -1,0 +1,280 @@
+﻿<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<title>Computer Factory Tycoon</title>
+<style>
+body{margin:0;background:#000;color:#eaeaf0;font-family:Arial}
+#ui{display:flex;gap:10px;padding:10px;background:#151923;flex-wrap:wrap}
+.panel{background:#1e2433;padding:8px 12px;border-radius:8px}
+/* ===== KNAPPAR ===== */
+button,select{
+  background:#0d6efd;
+  border:0;
+  border-radius:6px;
+  color:white;
+  padding:6px 10px;
+  cursor:pointer;
+  transition:0.2s;
+}
+button:hover:not(:disabled){
+  background:#0b5ed7;
+}
+button:disabled{
+  opacity:0.5;
+  background:#2a2a2a;
+  color:#777;
+  cursor:not-allowed;
+  transform: scale(0.98);
+}
+canvas{display:block;margin:0 auto;cursor:pointer}
+</style>
+</head>
+<body>
+<div id="ui">
+  <div class="panel">💰 Pengar: <span id="money">50</span></div>
+  <div class="panel">🖥️ PC: <span id="computers">0</span></div>
+  <div class="panel">♻️ Rebirths: <span id="rebirths">0</span></div>
+  <select id="pcType">
+    <option value="basic">Basic PC</option>
+    <option value="gaming">Gaming PC</option>
+    <option value="super">Super PC 🔒 (1 Rebirth)</option>
+    <option value="sigma">⚡ Sigma PC</option>
+  </select>
+  <button id="buy">Köp</button>
+  <button id="sellAll">Sälj alla</button>
+  <button id="upgrade">Uppgradera</button>
+  <button id="delete">🗑️ Radera PC</button>
+  <button id="rebirth">♻️ Rebirth (5 000 000)</button>
+</div>
+<canvas id="game" width="900" height="450"></canvas>
+<script>
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+/* ===== SAVE / LOAD ===== */
+const SAVE_KEY="computer_factory_tycoon_save";
+function saveGame(){
+  localStorage.setItem(SAVE_KEY,JSON.stringify({
+    money,rebirths,inventory,machineCosts,
+    machines:machines.map(m=>({...m}))
+  }));
+}
+function loadGame(){
+  const raw=localStorage.getItem(SAVE_KEY);
+  if(!raw) return;
+  try{
+    const d=JSON.parse(raw);
+    money=d.money??money;
+    rebirths=d.rebirths??0;
+    inventory=d.inventory??inventory;
+    machineCosts=d.machineCosts??machineCosts;
+    machines=[];
+    d.machines?.forEach(m=>{
+      const mc=new Machine(m.x,m.y,m.type);
+      mc.timer=m.timer; mc.level=m.level; mc.upgradeCost=m.upgradeCost;
+      machines.push(mc);
+    });
+  }catch{}
+}
+/* ===== PC IMAGE ===== */
+const pcImage = new Image();
+pcImage.src =
+"data:image/svg+xml;utf8," +
+encodeURIComponent(`
+<svg xmlns='http://www.w3.org/2000/svg' width='64' height='64'>
+  <rect x='6' y='6' width='52' height='36' rx='4' fill='#2b2f42'/>
+  <rect x='10' y='10' width='44' height='28' rx='2' fill='#00ffee'/>
+  <rect x='28' y='44' width='8' height='8' fill='#aaa'/>
+  <rect x='20' y='54' width='24' height='4' fill='#777'/>
+</svg>
+`);
+/* ===== DATA ===== */
+let money=50, machines=[], rebirths=0, selected=null;
+let inventory={basic:0,gaming:0,super:0,sigma:0};
+const productionAmount={basic:1,gaming:5,super:10,sigma:50};
+const baseSpeed={basic:2,gaming:4,super:6,sigma:12};
+let machineCosts={basic:30,gaming:120,super:240,sigma:10000};
+const sellPrices={basic:10,gaming:20,super:80,sigma:1000};
+const baseUpgradeCosts={basic:100,gaming:500,super:1000,sigma:25000};
+/* ===== FORMAT FUNCTION ===== */
+function formatNumber(n){
+    if (isNaN(n) || n === null || n === undefined) return "0";
+    if(n>=1e9) return (n/1e9).toFixed(1).replace(/\.0$/,'') + " miljarder";
+    if(n>=1e6) return (n/1e6).toFixed(1).replace(/\.0$/,'') + " miljoner";
+    if(n>=1e3) return (n/1e3).toFixed(1).replace(/\.0$/,'') + " tusen";
+    return n;
+}
+/* ===== UI ===== */
+const uiMoney=document.getElementById("money");
+const uiComp=document.getElementById("computers");
+const uiRebirths=document.getElementById("rebirths");
+const pcType=document.getElementById("pcType");
+const buyBtn=document.getElementById("buy");
+const sellAllBtn=document.getElementById("sellAll");
+const upgradeBtn=document.getElementById("upgrade");
+const deleteBtn=document.getElementById("delete");
+const rebirthBtn=document.getElementById("rebirth");
+function updateUI(){
+  uiMoney.textContent = formatNumber(Math.floor(money));
+  const totalComputers = (inventory.basic || 0) + (inventory.gaming || 0) + (inventory.super || 0) + (inventory.sigma || 0);
+  uiComp.textContent = formatNumber(totalComputers);
+  uiRebirths.textContent = rebirths;
+  const cost = machineCosts[pcType.value];
+  buyBtn.textContent = `Köp ${pcType.value.toUpperCase()} (${formatNumber(cost)})`;
+  buyBtn.disabled = money < cost;
+  rebirthBtn.disabled = money < 5000000;
+  sellAllBtn.disabled = totalComputers === 0;
+  const superOpt=[...pcType.options].find(o=>o.value==="super");
+  if(rebirths<1){
+    superOpt.disabled=true;
+    superOpt.textContent="Super PC 🔒 (1 Rebirth)";
+    if(pcType.value==="super") pcType.value="basic";
+  }else{
+    superOpt.disabled=false;
+    superOpt.textContent="Super PC";
+  }
+  updateButtons();
+}
+function updateButtons(){
+  upgradeBtn.disabled = !selected || money < selected.upgradeCost;
+  deleteBtn.disabled = !selected;
+  if(selected){
+    upgradeBtn.textContent = `Uppgradera (${formatNumber(selected.upgradeCost)})`;
+  }else{
+    upgradeBtn.textContent = "Uppgradera";
+  }
+}
+pcType.onchange=updateUI;
+/* ===== MACHINE ===== */
+class Machine{
+  constructor(x,y,type){
+    this.x=x; this.y=y; this.type=type;
+    this.timer=0; this.level=1;
+    this.upgradeCost=baseUpgradeCosts[type];
+  }
+  speed(){ return baseSpeed[this.type]/this.level; }
+  update(dt){
+    this.timer += dt;
+    const sp = this.speed();
+    if (sp > 0) {
+      const num = Math.floor(this.timer / sp);
+      inventory[this.type] += num * productionAmount[this.type];
+      this.timer -= num * sp;
+    }
+  }
+  draw(){
+    let glow="#3a8cff", blur=10;
+    if(this.type==="gaming"){glow="red";blur=14;}
+    if(this.type==="super"){glow="gold";blur=20;}
+    if(this.type==="sigma"){glow="cyan";blur=30;}
+    ctx.save();
+    ctx.shadowColor=glow;
+    ctx.shadowBlur=blur;
+    ctx.drawImage(pcImage,this.x+5,this.y+10,60,60);
+    ctx.restore();
+    const maxTime=this.speed();
+    const progress = maxTime > 0 ? Math.min(this.timer / maxTime, 1) : 1;
+    ctx.fillStyle="#222";
+    ctx.fillRect(this.x+5,this.y+75,60,6);
+    ctx.fillStyle="lime";
+    ctx.fillRect(this.x+5,this.y+75,60*progress,6);
+    ctx.fillStyle="#fff";
+    ctx.font="12px Arial";
+    ctx.textAlign="center";
+    ctx.fillText("Lv "+this.level,this.x+35,this.y-5);
+    if(this === selected){
+      ctx.strokeStyle="yellow";
+      ctx.lineWidth=3;
+      ctx.strokeRect(this.x,this.y,70,70);
+    }
+  }
+}
+/* ===== CLICK HANDLER ===== */
+canvas.addEventListener("click", e=>{
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+  selected = machines.find(m => mx > m.x && mx < m.x+70 && my > m.y && my < m.y+70) || null;
+  updateButtons();
+});
+/* ===== BUY ===== */
+buyBtn.onclick=()=>{
+  const t=pcType.value;
+  if(t==="super" && rebirths<1) return;
+  if(money>=machineCosts[t]){
+    money -= machineCosts[t];
+    machines.push(new Machine(
+      40+(machines.length%10)*80,
+      130+Math.floor(machines.length/10)*100,
+      t
+    ));
+    machineCosts[t] *= 2;
+    updateUI();
+    saveGame();
+  }
+};
+/* ===== SELL ALL ===== */
+sellAllBtn.onclick=()=>{
+  let gain = 0;
+  for(let type in inventory){
+    gain += inventory[type] * sellPrices[type];
+    inventory[type] = 0;
+  }
+  money += gain;
+  updateUI();
+  saveGame();
+};
+/* ===== UPGRADE ===== */
+upgradeBtn.onclick=()=>{
+  if(selected && money >= selected.upgradeCost){
+    money -= selected.upgradeCost;
+    selected.level++;
+    selected.upgradeCost *= 2;
+    updateUI();
+    saveGame();
+  }
+};
+/* ===== DELETE ===== */
+deleteBtn.onclick=()=>{
+  if(selected){
+    machines = machines.filter(m => m !== selected);
+    reposition();
+    selected = null;
+    updateButtons();
+    updateUI();
+    saveGame();
+  }
+};
+function reposition(){
+  machines.forEach((m,i)=>{
+    m.x = 40 + (i%10)*80;
+    m.y = 130 + Math.floor(i/10)*100;
+  });
+}
+/* ===== REBIRTH ===== */
+rebirthBtn.onclick=()=>{
+  if(money>=5000000){
+    money=50; machines=[];
+    inventory={basic:0,gaming:0,super:0,sigma:0};
+    machineCosts={basic:30,gaming:120,super:240,sigma:10000};
+    rebirths++; selected=null; updateUI(); updateButtons(); saveGame();
+  }
+};
+/* ===== LOOP ===== */
+let last=0;
+function loop(ts){
+  if(!last) last=ts;
+  const dt=(ts-last)/1000;
+  last=ts;
+  ctx.clearRect(0,0,900,450);
+  machines.forEach(m=>{
+    m.update(dt);
+    m.draw();
+  });
+  updateUI();
+  requestAnimationFrame(loop);
+}
+loadGame(); updateUI(); updateButtons(); loop();
+</script>
+</body>
+</html>

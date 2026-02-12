@@ -1,0 +1,181 @@
+﻿<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<title>Computer Factory Tycoon</title>
+<style>
+body{margin:0;background:#000;color:#eaeaf0;font-family:Arial}
+#ui{display:flex;gap:10px;padding:10px;background:#151923;flex-wrap:wrap}
+.panel{background:#1e2433;padding:8px 12px;border-radius:8px}
+button,select{
+  background:#4c7d4c;
+  border:0;
+  border-radius:6px;
+  color:white;
+  padding:6px 10px;
+  cursor:pointer
+}
+
+
+/* 🌑 MÖRKARE KNAPP NÄR MAN INTE HAR RÅD */
+button:disabled{
+  background:#2a2a2a;
+  color:#777;
+  cursor:not-allowed;
+  opacity:1;
+}
+
+
+canvas{display:block;margin:0 auto;cursor:pointer}
+</style>
+</head>
+<body>
+
+
+<div id="ui">
+  <div class="panel">💰 Pengar: <span id="money">50</span></div>
+  <div class="panel">🖥️ PC: <span id="computers">0</span></div>
+  <div class="panel">♻️ Rebirths: <span id="rebirths">0</span></div>
+
+
+  <select id="pcType">
+    <option value="basic">Basic PC</option>
+    <option value="gaming">Gaming PC</option>
+    <option value="super">Super PC</option>
+    <option value="sigma">⚡ Sigma PC</option>
+  </select>
+
+
+  <button id="buy">Köp</button>
+</div>
+
+
+<canvas id="game" width="900" height="450"></canvas>
+
+
+<script>
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+
+
+/* ===== DATA ===== */
+let money=50, machines=[];
+let inventory={basic:0,gaming:0,super:0,sigma:0};
+
+
+const productionAmount={basic:1,gaming:5,super:10,sigma:50};
+const baseSpeed={basic:2,gaming:4,super:6,sigma:12};
+let machineCosts={basic:30,gaming:120,super:240,sigma:10000};
+
+
+/* ===== UI ===== */
+const uiMoney=document.getElementById("money");
+const uiComp=document.getElementById("computers");
+const pcType=document.getElementById("pcType");
+const buyBtn=document.getElementById("buy");
+
+
+function updateUI(){
+  uiMoney.textContent=Math.floor(money);
+  uiComp.textContent=
+    inventory.basic+
+    inventory.gaming+
+    inventory.super+
+    inventory.sigma;
+
+
+  const cost = machineCosts[pcType.value];
+  buyBtn.textContent = `Köp ${pcType.value.toUpperCase()} (${cost})`;
+
+
+  // 🔒 ingen råd → mörk knapp
+  buyBtn.disabled = money < cost;
+}
+
+
+pcType.onchange = updateUI;
+
+
+/* ===== MACHINE ===== */
+class Machine{
+  constructor(x,y,type){
+    this.x=x;
+    this.y=y;
+    this.type=type;
+    this.timer=0;
+    this.level=1;
+  }
+
+
+  speed(){
+    return baseSpeed[this.type]/this.level;
+  }
+
+
+  update(dt){
+    this.timer+=dt;
+    if(this.timer>=this.speed()){
+      this.timer=0;
+      inventory[this.type]+=productionAmount[this.type];
+      updateUI();
+    }
+  }
+
+
+  draw(){
+    ctx.fillStyle="#3a8cff";
+    ctx.fillRect(this.x,this.y,70,70);
+
+
+    // timer-bar
+    const progress=Math.min(this.timer/this.speed(),1);
+    ctx.fillStyle="#222";
+    ctx.fillRect(this.x+5,this.y+75,60,6);
+    ctx.fillStyle="lime";
+    ctx.fillRect(this.x+5,this.y+75,60*progress,6);
+  }
+}
+
+
+/* ===== BUY ===== */
+buyBtn.onclick=()=>{
+  const t=pcType.value;
+  const cost=machineCosts[t];
+  if(money<cost) return;
+
+
+  money-=cost;
+  machines.push(
+    new Machine(
+      40+(machines.length%10)*80,
+      130+Math.floor(machines.length/10)*100,
+      t
+    )
+  );
+  machineCosts[t]*=2;
+  updateUI();
+};
+
+
+/* ===== LOOP ===== */
+let last=0;
+function loop(ts){
+  if(!last) last=ts;
+  const dt=(ts-last)/1000;
+  last=ts;
+
+
+  ctx.clearRect(0,0,900,450);
+  machines.forEach(m=>{
+    m.update(dt);
+    m.draw();
+  });
+  requestAnimationFrame(loop);
+}
+
+
+updateUI();
+loop();
+</script>
+</body>
+</html>

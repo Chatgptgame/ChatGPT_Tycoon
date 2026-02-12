@@ -1,0 +1,150 @@
+﻿<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<title>Computer Factory Tycoon</title>
+<style>
+body{margin:0;background:#000;color:#eaeaf0;font-family:Arial}
+#ui{display:flex;gap:10px;padding:10px;background:#151923;flex-wrap:wrap}
+.panel{background:#1e2433;padding:8px 12px;border-radius:8px}
+button,select{background:#4c7dff;border:0;border-radius:6px;color:white;padding:6px 10px;cursor:pointer}
+button:disabled{opacity:.4}
+canvas{display:block;margin:0 auto;cursor:pointer}
+</style>
+</head>
+<body>
+
+
+<div id="ui">
+  <div class="panel">💰 Pengar: <span id="money">50</span></div>
+  <div class="panel">🖥️ PC: <span id="computers">0</span></div>
+  <div class="panel">♻️ Rebirths: <span id="rebirths">0</span></div>
+
+
+  <select id="pcType">
+    <option value="basic">Basic PC</option>
+    <option value="gaming">Gaming PC</option>
+    <option value="super">Super PC</option>
+    <option value="office">Office PC</option>
+    <option value="workstation">Workstation</option>
+    <option value="server">Server</option>
+    <option value="quantum">Quantum PC</option>
+    <option value="ai">AI PC</option>
+  </select>
+
+
+  <button id="buy">Köp</button>
+  <button id="sellAll">Sälj alla</button>
+  <button id="upgrade">Uppgradera</button>
+  <button id="delete">🗑️ Radera PC</button>
+  <button id="rebirth">♻️ Rebirth (5 000 000)</button>
+</div>
+
+
+<canvas id="game" width="900" height="450"></canvas>
+
+
+<script>
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+
+
+/* ===== PC IMAGE ===== */
+const pcImage=new Image();
+pcImage.src="data:image/svg+xml;utf8,"+encodeURIComponent(`
+<svg xmlns='http://www.w3.org/2000/svg' width='64' height='64'>
+<rect x='4' y='8' width='56' height='36' rx='4' fill='#3a8cff'/>
+<rect x='8' y='12' width='48' height='28' rx='2' fill='#00ffee'/>
+<rect x='28' y='46' width='8' height='8' fill='#aaa'/>
+<rect x='20' y='54' width='24' height='4' fill='#777'/>
+</svg>`);
+
+
+/* ===== DATA ===== */
+let money=50, machines=[], rebirths=0;
+let inventory={basic:0,gaming:0,super:0,office:0,workstation:0,server:0,quantum:0,ai:0};
+
+
+const productionAmount={basic:1,gaming:5,super:10,office:2,workstation:8,server:20,quantum:50,ai:100};
+const baseSpeed={basic:2,gaming:4,super:6,office:3,workstation:5,server:7,quantum:10,ai:12};
+let machineCosts={basic:30,gaming:120,super:240,office:60,workstation:300,server:1000,quantum:5000,ai:15000};
+const sellPrices={basic:10,gaming:20,super:80,office:15,workstation:50,server:200,quantum:1000,ai:3000};
+const baseUpgradeCosts={basic:100,gaming:500,super:1000,office:200,workstation:800,server:3000,quantum:15000,ai:50000};
+
+
+/* ===== NAME MAP ===== */
+const pcNames={
+  basic:"Basic PC",
+  gaming:"Gaming PC",
+  super:"Super PC",
+  office:"Office PC",
+  workstation:"Workstation",
+  server:"Server",
+  quantum:"Quantum PC",
+  ai:"AI PC"
+};
+
+
+/* ===== DRAW ===== */
+function drawPC(x,y,t,s,b){
+  ctx.shadowColor=s; ctx.shadowBlur=b;
+  ctx.drawImage(pcImage,x,y+Math.sin(t)*4,40+b/4,40+b/4);
+  ctx.shadowBlur=0;
+}
+
+
+/* ===== MACHINE ===== */
+class Machine{
+  constructor(x,y,type){
+    this.x=x; this.y=y; this.type=type;
+    this.timer=0; this.level=1;
+    this.upgradeCost=baseUpgradeCosts[type];
+  }
+  speed(){return baseSpeed[this.type]/this.level}
+  update(dt){
+    this.timer+=dt;
+    if(this.timer>=this.speed()){
+      this.timer=0;
+      inventory[this.type]+=productionAmount[this.type];
+    }
+  }
+  draw(t){
+    ctx.fillStyle="#1f3cff";
+    ctx.fillRect(this.x,this.y,70,70);
+
+
+    if(this.type==="basic") drawPC(this.x+15,this.y+20,t,"#3a8cff",0);
+    if(this.type==="gaming") drawPC(this.x+15,this.y+18,t,"red",12);
+    if(this.type==="super") drawPC(this.x+12,this.y+16,t,"gold",20);
+    if(this.type==="office") drawPC(this.x+15,this.y+20,t,"#00ff99",6);
+    if(this.type==="workstation") drawPC(this.x+14,this.y+18,t,"#ff00ff",10);
+    if(this.type==="server") drawPC(this.x+10,this.y+14,t,"#ff9900",16);
+    if(this.type==="quantum") drawPC(this.x+8,this.y+12,t,"#00ffff",24);
+    if(this.type==="ai") drawPC(this.x+6,this.y+10,t,"#ffffff",30);
+
+
+    ctx.fillStyle="#fff";
+    ctx.font="11px Arial";
+    ctx.textAlign="center";
+    ctx.fillText(pcNames[this.type],this.x+35,this.y-22);
+    ctx.fillText("Lv "+this.level,this.x+35,this.y-10);
+    ctx.fillText((this.speed()-this.timer).toFixed(1)+"s",this.x+35,this.y+92);
+  }
+}
+
+
+/* ===== LOOP ===== */
+let last=0;
+function loop(ts){
+  if(!last) last=ts;
+  const dt=(ts-last)/1000; last=ts;
+  ctx.clearRect(0,0,900,450);
+  machines.forEach(m=>{m.update(dt);m.draw(ts/1000);});
+  requestAnimationFrame(loop);
+}
+
+
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
